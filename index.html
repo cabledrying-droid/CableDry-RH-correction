@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0A84FF" />
+
+  <!-- iOS "Add to Home Screen" niceties -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="HumidityCalc">
+
+  <link rel="manifest" href="manifest.json">
+  <!-- Optional: add your own icon files later -->
+  <!-- <link rel="apple-touch-icon" href="icons/apple-touch-icon.png"> -->
+
+  <title>Humidity + Dew Point</title>
+
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      font-family: -apple-system, system-ui, Segoe UI, Roboto, Arial, sans-serif;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+               env(safe-area-inset-bottom) env(safe-area-inset-left);
+      background: Canvas;
+      color: CanvasText;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; padding: 18px 14px 28px; }
+    h1 { font-size: 22px; margin: 8px 0 14px; }
+    .card {
+      background: color-mix(in oklab, Canvas 92%, CanvasText 8%);
+      border: 1px solid color-mix(in oklab, CanvasText 18%, Canvas 82%);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    label { display:block; font-size: 13px; opacity: 0.85; margin: 10px 0 6px; }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px 12px;
+      font-size: 17px;
+      border-radius: 12px;
+      border: 1px solid color-mix(in oklab, CanvasText 18%, Canvas 82%);
+      background: Canvas;
+      color: CanvasText;
+      outline: none;
+    }
+    input:focus { border-color: #0A84FF; box-shadow: 0 0 0 3px color-mix(in oklab, #0A84FF 25%, transparent); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 420px){ .row { grid-template-columns: 1fr; } }
+
+    button {
+      width: 100%;
+      padding: 14px 12px;
+      margin-top: 14px;
+      font-size: 17px;
+      font-weight: 600;
+      border-radius: 14px;
+      border: 0;
+      background: #0A84FF;
+      color: white;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button:active { transform: scale(0.99); }
+
+    .out {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 14px;
+      background: color-mix(in oklab, Canvas 88%, CanvasText 12%);
+      border: 1px solid color-mix(in oklab, CanvasText 16%, Canvas 84%);
+      line-height: 1.55;
+    }
+    .big { font-size: 20px; font-weight: 700; }
+    .hint { font-size: 12px; opacity: 0.75; margin-top: 10px; }
+    .pill {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      margin-left: 6px;
+      background: color-mix(in oklab, #0A84FF 20%, transparent);
+      color: color-mix(in oklab, #0A84FF 85%, CanvasText 15%);
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <h1>Humidity @ 20°C + Dew Point</h1>
+
+    <div class="card">
+      <div class="row">
+        <div>
+          <label>Temperature (°C)</label>
+          <input id="t" type="number" inputmode="decimal" step="0.1" value="25">
+        </div>
+        <div>
+          <label>Relative Humidity (%)</label>
+          <input id="rh" type="number" inputmode="decimal" step="0.1" value="50">
+        </div>
+      </div>
+
+      <label>Pressure (kPa) <span class="pill">optional</span></label>
+      <input id="p" type="number" inputmode="decimal" step="0.1" value="101.3">
+
+      <button id="btn">Calculate</button>
+
+      <div class="out" id="out">Enter values and tap <b>Calculate</b>.</div>
+
+      <div class="hint">
+        Tip: On iPhone, open this page in Safari → Share → <b>Add to Home Screen</b>.
+      </div>
+    </div>
+  </div>
+
+<script>
+  // Magnus constants (over water)
+  const A = 17.62;
+  const B = 243.12; // °C
+
+  function es_hPa(T){
+    // Saturation vapour pressure (hPa)
+    return 6.112 * Math.exp((A * T) / (B + T));
+  }
+
+  function clamp(x, lo, hi){ return Math.max(lo, Math.min(hi, x)); }
+
+  function dewPoint_C(T, RH){
+    // Dew point via Magnus inversion
+    const rh = RH / 100.0;
+    if (rh <= 0) return NaN;
+    const gamma = Math.log(rh) + (A * T) / (B + T);
+    return (B * gamma) / (A - gamma);
+  }
+
+  function calc(){
+    const T = parseFloat(document.getElementById('t').value);
+    const RH = parseFloat(document.getElementById('rh').value);
+
+    if (!isFinite(T) || !isFinite(RH)) {
+      out("Please enter valid numbers for Temperature and RH.");
+      return;
+    }
+    if (RH < 0 || RH > 100) {
+      out("Relative Humidity must be between 0 and 100%.");
+      return;
+    }
+
+    const T2 = 20.0;
+
+    // Actual vapour pressure from current RH & T
+    const e = (RH/100.0) * es_hPa(T);   // hPa
+
+    // RH at 20°C for same vapour pressure
+    const es20 = es_hPa(T2);
+    const RH20 = 100.0 * (e / es20);
+    const RH20c = clamp(RH20, 0, 100);
+
+    // Dew point
+    const Td = dewPoint_C(T, RH);
+
+    let note = "";
+    if (RH20 > 100) note = "Note: >100% implies condensation at 20°C; clamped to 100%.";
+
+    outHTML(`
+      <div>Dew point: <span class="big">${isFinite(Td) ? Td.toFixed(1) : "—"}°C</span></div>
+      <div>RH at 20°C: <span class="big">${RH20c.toFixed(1)}%</span></div>
+      <div>Vapour pressure e: ${e.toFixed(2)} hPa</div>
+      <div style="font-size:12px;opacity:.75;margin-top:6px;">${note}</div>
+    `);
+  }
+
+  function out(text){ document.getElementById('out').textContent = text; }
+  function outHTML(html){ document.getElementById('out').innerHTML = html; }
+
+  document.getElementById('btn').addEventListener('click', calc);
+
+  // Nice UX: calculate on Enter
+  ["t","rh","p"].forEach(id => {
+    document.getElementById(id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter") calc();
+    });
+  });
+
+  // Register service worker for offline use
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(()=>{});
+  }
+</script>
+</body>
+</html>
